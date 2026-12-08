@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Faculty Digital Twin — 3D Campus Simulation</title>
+  <link rel="stylesheet" href="./styles.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <canvas id="campus-canvas"></canvas>
+
+  <!-- Top HUD Header -->
+  <header class="hud-top glass">
+    <div class="brand">
+      <span class="badge">SimPy + Three.js</span>
+      <h1>Faculty Digital Twin</h1>
+    </div>
+
+    <div class="clock-readout">
+      <span id="clock-display" class="clock">07:30</span>
+      <span id="kpi-present" class="kpi">Students: 0 | Teachers: 0</span>
+      <span id="kpi-queues" class="kpi">Caf Q: 0 | Print Q: 0</span>
+    </div>
+
+    <div class="header-actions" id="header-actions">
+      <label class="select-wrap">
+        <span>Scenario</span>
+        <select id="scenario-select" class="select-ctrl">
+          <option value="baseline">Baseline (SPEC Defaults)</option>
+          <option value="plus_20_students">+20% Student Population</option>
+          <option value="one_lab_closed">1 Computer Lab Closed</option>
+          <option value="cafeteria_plus_one_noon">Cafeteria +1 Counter at Noon</option>
+          <option value="shifted_timetable">Timetable Shifted +30m (Half)</option>
+          <option value="smart_ventilation">Smart Ventilation (Q_min)</option>
+        </select>
+      </label>
+      <button id="btn-co2-toggle" class="btn">CO2 Overlay: OFF</button>
+      <button id="btn-dashboard-toggle" class="btn primary">Open Dashboard</button>
+      <button id="btn-hide-hud" class="btn" title="Full-Screen Presentation Mode (F or H)">Hide HUD (F)</button>
+    </div>
+  </header>
+
+  <!-- Floating Minimal Pill Shown When HUD Is Collapsed -->
+  <button id="btn-show-hud" class="show-hud-pill glass hidden" title="Restore Controls (Press F or H)">Show Controls (F / H)</button>
+
+  <!-- Camera Presets Strip & Walk Mode -->
+  <nav class="presets-bar glass">
+    <div id="camera-presets" class="preset-group"></div>
+    <span class="preset-divider"></span>
+    <button id="btn-walk-mode" class="btn btn-sm">Walk as Student</button>
+    <button id="btn-walk-pov" class="btn btn-sm hidden">POV: 3rd Person</button>
+  </nav>
+
+  <!-- Walk Mode Hint -->
+  <div id="walk-hint" class="walk-hint glass hidden">
+    <b>Walk as Student:</b> Arrow Keys / WASD to walk &amp; steer &bull; Drag mouse to look &bull; Shift: Sprint &bull; V: 1st/3rd Person &bull; Esc: Exit
+  </div>
+
+  <!-- CO2 Gradient Scale Indicator -->
+  <div id="co2-legend-bar" class="co2-scale glass hidden">
+    <span>CO2: 420 ppm</span>
+    <div class="co2-gradient"></div>
+    <span>1000+ ppm</span>
+  </div>
+
+  <!-- Legend -->
+  <aside class="legend glass">
+    <h3>Legend</h3>
+    <div class="legend-row"><span class="swatch student"></span>Students (Sky Blue)</div>
+    <div class="legend-row"><span class="swatch teacher"></span>Teachers (White Coat)</div>
+    <div class="legend-row"><span class="swatch caf-q"></span>Cafeteria Queue (w/ Trays)</div>
+    <div class="legend-row"><span class="swatch prt-q"></span>Printer Queue (w/ Printouts)</div>
+    <div class="legend-row"><span class="swatch lab-pc"></span>Active Lab Monitors</div>
+    <div class="legend-row"><span class="swatch status-kiosk"></span>Room Status / CO2 Display</div>
+  </aside>
+
+  <!-- Pinned Room Inspector -->
+  <aside id="room-inspector" class="inspector glass hidden">
+    <div class="insp-head">
+      <span id="insp-clock">Pinned Inspector</span>
+      <button id="btn-close-insp" class="btn-x">×</button>
+    </div>
+    <div id="insp-body"></div>
+  </aside>
+
+  <!-- Hover Tooltip -->
+  <div id="room-tooltip" class="tooltip glass hidden"></div>
+
+  <!-- Overhead Minimap -->
+  <div class="minimap-wrap glass">
+    <div class="minimap-title">Campus Minimap</div>
+    <canvas id="minimap-canvas" width="230" height="122"></canvas>
+  </div>
+
+  <!-- Bottom Playback & Timeline Scrubber -->
+  <footer class="playback-bar glass">
+    <button id="btn-play-pause" class="btn primary">Pause</button>
+    <span class="time-bound">07:30</span>
+    <input id="timeline-slider" type="range" min="0" max="630" step="1" value="0" />
+    <span class="time-bound">18:00</span>
+    <label class="select-wrap">
+      <span>Speed</span>
+      <select id="speed-select" class="select-ctrl">
+        <option value="1">1 min/s</option>
+        <option value="3">3 min/s</option>
+        <option value="6" selected>6 min/s</option>
+        <option value="15">15 min/s</option>
+        <option value="30">30 min/s</option>
+      </select>
+    </label>
+  </footer>
+
+  <!-- Collapsible Analytics & Scenario Dashboard Drawer -->
+  <section id="dashboard-drawer" class="dashboard-drawer glass collapsed">
+    <div class="dash-grid">
+      <div class="dash-card">
+        <h4>Room Occupation Rate by Type (07:30–18:00)</h4>
+        <canvas id="chart-occupancy"></canvas>
+      </div>
+      <div class="dash-card">
+        <h4>Cafeteria &amp; Printer Queue Lengths Over Time</h4>
+        <canvas id="chart-queues"></canvas>
+      </div>
+      <div class="dash-card">
+        <div class="dash-card-head">
+          <h4>95% CI Comparison Across Scenarios</h4>
+          <select id="ci-metric-select" class="select-ctrl select-sm">
+            <option value="cafeteria_noon_wait_mean">Noon Cafeteria Wait (min)</option>
+            <option value="mean_occupancy">Mean Campus Occupancy</option>
+            <option value="lab_rejection_rate">Lab Rejection Rate (%)</option>
+            <option value="max_co2_ppm">Peak Classroom CO2 (ppm)</option>
+          </select>
+        </div>
+        <canvas id="chart-ci"></canvas>
+      </div>
+    </div>
+  </section>
+
+  <!-- Loading / Status Toast -->
+  <div id="status-banner" class="status-banner glass">Loading baseline simulation trace...</div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
